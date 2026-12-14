@@ -54,6 +54,7 @@ if [ -n "${HA_ARTIFACT_ROOT:-}" ]; then common+=(--artifact-root "$HA_ARTIFACT_R
 
 output="${HA_OUTPUT:-hil-attestation.json}"
 create=(create "${common[@]}" --output "$output" --force --skipped-as "${HA_SKIPPED_AS:-warned}")
+if [ -n "${HA_ONLY_TARGET:-}" ]; then create+=(--only-target "$HA_ONLY_TARGET"); fi
 run_url="${HA_RUN_URL:-}"
 if [ -z "$run_url" ] && [ -n "${GITHUB_RUN_ID:-}" ]; then
   run_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"

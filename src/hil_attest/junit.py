@@ -62,7 +62,10 @@ def _deduplicate(name: str, counts: dict[str, int]) -> str:
     return name if count == 1 else f"{name} [{count}]"
 
 
-def parse_junit(path: Path, skipped_as: str = "warned") -> TestResults:
+def parse_junit(
+    path: Path, skipped_as: str = "warned", only_target: str | None = None
+) -> TestResults:
+    """Parse a JUnit report; with only_target, keep the testcases that ran on that target."""
     if skipped_as not in SKIPPED_MODES:
         raise ValueError(f"skipped_as must be one of {', '.join(SKIPPED_MODES)}")
     size = path.stat().st_size
@@ -88,8 +91,20 @@ def parse_junit(path: Path, skipped_as: str = "warned") -> TestResults:
             continue
 
         name = _deduplicate(_case_name(case), counts)
-        for target in _case_targets(case):
-            targets.setdefault(target.lower(), target)
+        case_targets = {t.lower(): t for t in _case_targets(case)}
+        if only_target is not None:
+            if not case_targets:
+                raise ValueError(f"testcase {name!r} has no recorded target")
+            if len(case_targets) > 1:
+                raise ValueError(
+                    f"testcase {name!r} ran on several targets "
+                    f"({', '.join(sorted(case_targets.values()))}); "
+                    "multi-DUT testcases cannot be split by target"
+                )
+            if only_target.lower() not in case_targets:
+                continue
+        for key, target in case_targets.items():
+            targets.setdefault(key, target)
         outcomes = {_local_name(child.tag) for child in case}
         if "failure" in outcomes or "error" in outcomes:
             failed.append(name)
@@ -101,6 +116,8 @@ def parse_junit(path: Path, skipped_as: str = "warned") -> TestResults:
             passed.append(name)
 
     if not passed and not skipped and not failed:
+        if only_target is not None:
+            raise ValueError(f"JUnit XML contains no testcase for target {only_target!r}")
         raise ValueError("JUnit XML contains no testcase elements")
 
     return TestResults(

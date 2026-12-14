@@ -37,6 +37,10 @@ inputs:
     description: How skipped tests are listed, "warned" or "omit".
     required: false
     default: warned
+  only-target:
+    description: Keep only the testcases the JUnit report records for this target (run the action once per target to split a multi-target session).
+    required: false
+    default: ""
   require-result:
     description: Fail unless the overall result is this value (PASSED, WARNED or FAILED).
     required: false
@@ -109,6 +113,7 @@ runs:
         HA_OUTPUT: ${{ inputs.output }}
         HA_RUN_URL: ${{ inputs.run-url }}
         HA_SKIPPED_AS: ${{ inputs.skipped-as }}
+        HA_ONLY_TARGET: ${{ inputs.only-target }}
         HA_REQUIRE_RESULT: ${{ inputs.require-result }}
         HA_REQUIRE_BOARD: ${{ inputs.require-board }}
         HA_REQUIRE_TARGET: ${{ inputs.require-target }}

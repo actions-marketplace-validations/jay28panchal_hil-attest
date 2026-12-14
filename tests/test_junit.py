@@ -51,6 +51,42 @@ class ParseJunitTests(unittest.TestCase):
             path.write_text('<testsuite><testcase name="a"/></testsuite>', encoding="utf-8")
             self.assertEqual(parse_junit(path).targets, ())
 
+    def _parse(self, xml: str, **kwargs):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "results.xml"
+            path.write_text(xml, encoding="utf-8")
+            return parse_junit(path, **kwargs)
+
+    def test_only_target_keeps_that_targets_testcases(self) -> None:
+        xml = """<testsuite>
+  <testcase classname="t" name="boot" target="esp32"/>
+  <testcase classname="t" name="boot" target="ESP32C3"><failure>no</failure></testcase>
+  <testcase classname="t" name="echo">
+    <properties><property name="target" value="esp32c3"/></properties>
+  </testcase>
+  <testcase classname="t" name="pair" target="esp32|esp32"/>
+</testsuite>"""
+        esp32 = self._parse(xml, only_target="ESP32")
+        self.assertEqual(esp32.passed, ("t::boot", "t::pair"))
+        self.assertEqual(esp32.failed, ())
+        self.assertEqual(esp32.result, "PASSED")
+        self.assertEqual(esp32.targets, ("esp32",))
+        c3 = self._parse(xml, only_target="esp32c3")
+        self.assertEqual(c3.passed, ("t::echo",))
+        self.assertEqual(c3.failed, ("t::boot [2]",))
+        self.assertEqual(c3.result, "FAILED")
+
+    def test_only_target_rejects_unsplittable_reports(self) -> None:
+        cases = (
+            ('<testcase name="a" target="esp32"/><testcase name="b"/>', "esp32",
+             "has no recorded target"),
+            ('<testcase name="a" target="esp32|esp32c3"/>', "esp32", "ran on several targets"),
+            ('<testcase name="a" target="esp32"/>', "nrf52", "no testcase for target 'nrf52'"),
+        )
+        for body, target, message in cases:
+            with self.subTest(message=message), self.assertRaisesRegex(ValueError, message):
+                self._parse(f"<testsuite>{body}</testsuite>", only_target=target)
+
     def test_omits_skipped_tests_but_still_warns(self) -> None:
         xml = """<testsuite>
   <testcase classname="boot" name="starts"/>

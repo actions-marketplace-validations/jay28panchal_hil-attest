@@ -1,3 +1,4 @@
+import importlib.util
 import json
 import os
 from pathlib import Path
@@ -328,6 +329,149 @@ class PytestEmbeddedMetadataTests(unittest.TestCase):
         self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
         self.assertEqual(self._dut(), {"board": "b", "target": "nRF52832_xxAA", "runner": "pytest"})
 
+
+
+SPLIT_CONFTEST = """
+import types
+import pytest
+
+@pytest.fixture
+def target(request):
+    return getattr(request, "param", "esp32")
+
+@pytest.fixture
+def dut(target):
+    return types.SimpleNamespace(target=target)
+"""
+
+SPLIT_TESTS = """
+import pytest
+
+@pytest.mark.parametrize("target", ["esp32", "esp32c3"], indirect=True)
+def test_boot(dut, target):
+    assert target != "esp32c3"
+"""
+
+HOST_ONLY_TEST = """
+def test_host_only():
+    pass
+"""
+
+
+@unittest.skipIf(pytest is None, "pytest is not installed")
+class SplitByTargetTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self._tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self._tmp.name)
+        (self.root / "conftest.py").write_text(SPLIT_CONFTEST, encoding="utf-8")
+        (self.root / "test_split.py").write_text(SPLIT_TESTS, encoding="utf-8")
+        for name in ("esp32.bin", "esp32c3.bin"):
+            (self.root / name).write_bytes(name.encode())
+
+    def tearDown(self) -> None:
+        self._tmp.cleanup()
+
+    def _pytest(self, *args: str) -> subprocess.CompletedProcess:
+        return PytestPluginTests._pytest(
+            self, "--hil-attest-output", "out/a.json", "--hil-attest-split-by-target", *args
+        )
+
+    def _full(self) -> list[str]:
+        return [
+            "--hil-attest-artifact", "esp32=esp32.bin",
+            "--hil-attest-artifact", "esp32c3=esp32c3.bin",
+            "--hil-attest-board", "esp32=devkitc",
+            "--hil-attest-board", "esp32c3=devkitm",
+        ]
+
+    def test_writes_one_attestation_per_target(self) -> None:
+        for family in ("xunit1", "xunit2"):
+            with self.subTest(junit_family=family):
+                run = self._pytest(*self._full(), "--hil-attest-force", "-o", f"junit_family={family}")
+                self.assertEqual(run.returncode, 1, run.stdout + run.stderr)
+                self.assertIn("a.esp32.json (PASSED), a.esp32c3.json (FAILED)", run.stdout)
+                out = self.root / "out"
+                self.assertFalse((out / "a.json").exists())
+                for target, board, result in (("esp32", "devkitc", "PASSED"),
+                                              ("esp32c3", "devkitm", "FAILED")):
+                    statement = read_statement(out / f"a.{target}.json")
+                    self.assertEqual(statement["predicate"]["result"], result)
+                    self.assertEqual([s["name"] for s in statement["subject"]], [f"{target}.bin"])
+                    dut = json.loads((out / f"a.{target}.dut.json").read_text(encoding="utf-8"))
+                    self.assertEqual(dut, {"board": board, "target": target,
+                                           "runner": "pytest-embedded"})
+                    issues = verify_statement(
+                        statement,
+                        artifacts=[self.root / f"{target}.bin"],
+                        junit=out / "a.junit.xml",
+                        dut=out / f"a.{target}.dut.json",
+                    )
+                    self.assertEqual(issues, [])
+
+    def test_target_from_fixture_when_dut_has_none(self) -> None:
+        # A plain pytest-embedded Dut has no target attribute; the target fixture names the chip.
+        (self.root / "conftest.py").write_text(
+            SPLIT_CONFTEST.replace("types.SimpleNamespace(target=target)",
+                                   "types.SimpleNamespace(serial=None)"),
+            encoding="utf-8",
+        )
+        run = self._pytest(*self._full())
+        self.assertEqual(run.returncode, 1, run.stdout + run.stderr)
+        self.assertIn("a.esp32.json (PASSED), a.esp32c3.json (FAILED)", run.stdout)
+
+    @unittest.skipIf(importlib.util.find_spec("xdist") is None, "pytest-xdist is not installed")
+    def test_xdist_workers_record_targets(self) -> None:
+        run = self._pytest(*self._full(), "-p", "xdist.plugin", "-n", "2")
+        self.assertEqual(run.returncode, 1, run.stdout + run.stderr)
+        self.assertIn("a.esp32.json (PASSED), a.esp32c3.json (FAILED)", run.stdout)
+
+    def test_missing_or_extra_artifacts_write_nothing(self) -> None:
+        run = self._pytest("--hil-attest-artifact", "esp32=esp32.bin",
+                           "--hil-attest-board", "esp32=devkitc",
+                           "--hil-attest-board", "esp32c3=devkitm")
+        self.assertEqual(run.returncode, 3, run.stdout + run.stderr)
+        self.assertIn("no --hil-attest-artifact esp32c3=PATH", run.stdout)
+        self.assertFalse((self.root / "out" / "a.esp32.json").exists())
+        run = self._pytest(*self._full(), "--hil-attest-artifact", "nrf52=esp32.bin")
+        self.assertEqual(run.returncode, 3, run.stdout + run.stderr)
+        self.assertIn("given for target 'nrf52', but no test ran on it", run.stdout)
+
+    def test_untagged_test_and_option_errors(self) -> None:
+        (self.root / "test_split.py").write_text(SPLIT_TESTS + HOST_ONLY_TEST, encoding="utf-8")
+        run = self._pytest(*self._full())
+        self.assertEqual(run.returncode, 3, run.stdout + run.stderr)
+        self.assertIn("'test_split::test_host_only' has no recorded target", run.stdout)
+        (self.root / "test_split.py").write_text(
+            SPLIT_TESTS + '\n@pytest.mark.parametrize("target", ["esp32|esp32c3"], indirect=True)\n'
+            "def test_pair(dut):\n    pass\n",
+            encoding="utf-8",
+        )
+        (self.root / "conftest.py").write_text(
+            SPLIT_CONFTEST.replace("types.SimpleNamespace(target=target)",
+                                   "types.SimpleNamespace(serial=None)"),
+            encoding="utf-8",
+        )
+        run = self._pytest(*self._full())
+        self.assertEqual(run.returncode, 3, run.stdout + run.stderr)
+        self.assertIn("ran on several targets (esp32, esp32c3)", run.stdout)
+        self.assertEqual(sorted(p.name for p in (self.root / "out").iterdir()), ["a.junit.xml"])
+        run = self._pytest("--hil-attest-artifact", "esp32.bin", "--hil-attest-board", "esp32=b")
+        self.assertEqual(run.returncode, 4, run.stdout + run.stderr)
+        self.assertIn("must be TARGET=VALUE", run.stderr)
+        run = PytestPluginTests._pytest(
+            self, "--hil-attest-output", "out/a.json", "--hil-attest-artifact", "esp32.bin",
+            "--hil-attest-board", "a", "--hil-attest-board", "b",
+        )
+        self.assertEqual(run.returncode, 4, run.stdout + run.stderr)
+        self.assertIn("or pass --hil-attest-split-by-target", run.stderr)
+
+    def test_several_targets_without_split_suggests_it(self) -> None:
+        run = PytestPluginTests._pytest(
+            self, "--hil-attest-output", "out/a.json", "--hil-attest-artifact", "esp32.bin",
+            "--hil-attest-board", "devkitc",
+        )
+        self.assertEqual(run.returncode, 3, run.stdout + run.stderr)
+        self.assertIn("pass --hil-attest-split-by-target", run.stdout)
 
 if __name__ == "__main__":
     unittest.main()

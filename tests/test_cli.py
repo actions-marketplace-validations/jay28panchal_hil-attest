@@ -158,5 +158,33 @@ class CliTests(unittest.TestCase):
             )
             self.assertEqual(main(["verify", str(output), *rooted]), 0)
 
+    def test_only_target(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            junit = root / "results.xml"
+            junit.write_text(
+                '<testsuite><testcase name="boot" target="esp32"/>'
+                '<testcase name="boot" target="esp32c3"><failure/></testcase></testsuite>',
+                encoding="utf-8",
+            )
+            image = root / "c3.bin"
+            image.write_bytes(b"c3")
+            dut = root / "dut.json"
+            dut.write_text(json.dumps({"board": "devkitm", "target": "esp32c3"}), encoding="utf-8")
+            output = root / "c3.json"
+            args = ["create", "--artifact", str(image), "--junit", str(junit), "--dut", str(dut),
+                    "--output", str(output)]
+            self.assertEqual(main([*args, "--only-target", "esp32c3"]), 0)
+            predicate = json.loads(output.read_text(encoding="utf-8"))["predicate"]
+            self.assertEqual(predicate["failedTests"], ["boot [2]"])
+            self.assertEqual(predicate["passedTests"], [])
+            self.assertEqual(main(["verify", str(output), "--junit", str(junit),
+                                   "--require-target", "esp32c3"]), 0)
+            with self.assertRaises(SystemExit) as raised, redirect_stderr(io.StringIO()) as err:
+                main([*args, "--only-target", "esp32", "--force"])
+            self.assertEqual(raised.exception.code, 2)
+            self.assertIn("DUT metadata says target 'esp32c3'", err.getvalue())
+
+
 if __name__ == "__main__":
     unittest.main()

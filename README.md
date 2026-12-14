@@ -154,6 +154,10 @@ and its
 services are recorded, with emulators such as QEMU marked `emulated`; without
 it, pass `--hil-attest-target`. If a DUT file names a different target than
 pytest-embedded used, the attestation is not written.
+A session that ran on several targets (for example a parametrized `target`)
+needs `--hil-attest-split-by-target`: it writes one attestation per target,
+each with only that target's testcases and artifacts (see
+[several targets in one session](docs/integrations.md#several-targets-in-one-session)).
 `--hil-attest-skipped-as omit` keeps skipped tests out of every test list (see
 [skipped tests](docs/conformance.md#skipped-tests)). If the attestation cannot
 be written, pytest exits with status 3.

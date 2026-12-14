@@ -14,6 +14,19 @@ All notable changes to this project are documented here. The format follows
   pytest-embedded recording the effective target per testcase
   (espressif/pytest-embedded#454). Attestations from reports without it are
   unchanged.
+- Attest a session that ran on several targets, one attestation per target:
+  - `hil-attest create --only-target NAME` keeps only the testcases the JUnit
+    report records for that target; the DUT file must name the same target.
+    The GitHub Action takes it as the `only-target` input.
+  - The pytest plugin's `--hil-attest-split-by-target` writes
+    `OUTPUT.TARGET.json` for each target. Give artifacts and boards (or DUT
+    files) as `TARGET=VALUE`; each test's target is recorded in the JUnit
+    report as a `target` property.
+  - A testcase without a recorded target, a multi-DUT testcase on different
+    targets, or an artifact for a target that did not run is an error, and no
+    attestation is written. Single-target runs are unchanged.
+  - Works with pytest-xdist: workers record each test's target and the
+    controller writes the attestations.
 
 ### Documentation
 
