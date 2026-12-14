@@ -190,7 +190,9 @@ steps:
 ~~~
 
 The action installs hil-attest into its own virtual environment (Python 3.10+
-on the runner, Linux, Windows or macOS) and records the workflow run URL. A
+on the runner, Linux, Windows or macOS) and records the workflow run URL.
+`artifacts` and `evidence` take glob patterns such as `build/**/zephyr.elf`;
+a pattern that matches no file fails the step. A
 failed gate fails the step and nothing is signed. Outputs: `result`,
 `attestation`, `predicate`, `attestation-url`. All inputs are listed in
 [action.yml](action.yml); pin a release tag or commit SHA in release workflows.

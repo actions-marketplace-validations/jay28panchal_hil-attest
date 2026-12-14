@@ -9,7 +9,7 @@ branding:
 
 inputs:
   artifacts:
-    description: Firmware files that were tested, one per line (BIN, HEX, ELF or image).
+    description: Firmware files that were tested, one per line (BIN, HEX, ELF or image). Glob patterns such as build/**/zephyr.elf are expanded; a pattern that matches nothing fails the step.
     required: true
   artifact-root:
     description: Name artifacts by their path under this directory instead of their basename (needed when several share a name, e.g. Twister's zephyr.elf).
@@ -22,7 +22,7 @@ inputs:
     description: DUT metadata JSON file (board and target are required).
     required: true
   evidence:
-    description: Extra evidence files such as UART or RTT logs, one per line.
+    description: Extra evidence files such as UART or RTT logs, one per line. Glob patterns are expanded as for artifacts.
     required: false
     default: ""
   output:

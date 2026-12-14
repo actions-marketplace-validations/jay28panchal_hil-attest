@@ -113,6 +113,17 @@ jobs:
           dut: examples/stm32/dut.json
           output: build/rooted-attestation.json
           require-result: PASSED
+      - name: Action with artifact globs
+        id: globbed
+        uses: ./
+        with:
+          artifacts: build/twister-out/**/zephyr.elf
+          artifact-root: build/twister-out
+          junit: examples/stm32/results.xml
+          dut: examples/stm32/dut.json
+          evidence: examples/stm32/*.log
+          output: build/globbed-attestation.json
+          require-result: PASSED
       - name: Two-target report
         shell: bash
         run: |
@@ -135,6 +146,7 @@ jobs:
         shell: bash
         env:
           ROOTED: ${{ steps.rooted.outputs.attestation }}
+          GLOBBED: ${{ steps.globbed.outputs.attestation }}
           ONLY: ${{ steps.only.outputs.attestation }}
           PASS_RESULT: ${{ steps.pass.outputs.result }}
           PREDICATE: ${{ steps.pass.outputs.predicate }}
@@ -146,4 +158,5 @@ jobs:
           test "$GATE_OUTCOME" = failure
           test "$GATE_RESULT" = WARNED
           python -c "import json, sys; names = [s['name'] for s in json.load(open(sys.argv[1]))['subject']]; assert names == ['gpio/zephyr.elf', 'uart/zephyr.elf'], names" "$ROOTED"
+          python -c "import json, sys; names = [s['name'] for s in json.load(open(sys.argv[1]))['subject']]; assert names == ['gpio/zephyr.elf', 'uart/zephyr.elf'], names" "$GLOBBED"
           python -c "import json, sys; p = json.load(open(sys.argv[1]))['predicate']; assert (p['passedTests'], p['failedTests']) == (['boot [2]'], []), p" "$ONLY"

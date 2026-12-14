@@ -6,6 +6,13 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- GitHub Action: `artifacts` and `evidence` accept glob patterns, including
+  `**` (for example `build/**/zephyr.elf`). A path that exists is used as
+  written, matches are sorted, and a pattern that matches no file fails the
+  step.
+
 ### Changed
 
 - Package metadata declares the license as the SPDX expression `MIT`
