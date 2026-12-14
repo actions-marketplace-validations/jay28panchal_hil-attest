@@ -27,8 +27,43 @@ pytest --embedded-services esp,idf --target esp32s3 \
 ~~~
 
 The plugin hashes the JUnit report after pytest-embedded has finished
-rewriting it. Multi-DUT sessions with more than one target still need one
-`--hil-attest-dut` file per run.
+rewriting it. When the report records a target on each testcase (a `target`
+attribute or property; multi-DUT values joined with `|`), that target is used
+instead of the fixture value.
+
+### Several targets in one session
+
+A session parametrized over several chips is attested as one statement per
+target, so each firmware file is judged only by the tests that ran on its chip:
+
+~~~console
+pytest --embedded-services esp,idf \
+  --hil-attest-output build/hil-attestation.json \
+  --hil-attest-split-by-target \
+  --hil-attest-artifact esp32=build_esp32/app.bin \
+  --hil-attest-artifact esp32c3=build_esp32c3/app.bin \
+  --hil-attest-board esp32=esp32-devkitc \
+  --hil-attest-board esp32c3=esp32-c3-devkitm
+~~~
+
+This writes `build/hil-attestation.esp32.json` and
+`build/hil-attestation.esp32c3.json`. Each test's target comes from the
+`dut` fixture (or `target`) and is recorded in the JUnit report as a `target`
+property, so the split can be checked from the report alone; every statement
+binds the whole report. `--hil-attest-dut TARGET=PATH` can replace a board name.
+
+With the CLI, run `create` once per target (the GitHub Action takes the same
+filter as its `only-target` input):
+
+~~~console
+hil-attest create --only-target esp32c3 \
+  --artifact build_esp32c3/app.bin --junit build/hil-results.xml \
+  --dut ci/dut-esp32c3.json --output build/hil-attestation.esp32c3.json
+~~~
+
+A testcase with no recorded target, a multi-DUT testcase on different chips,
+or an artifact for a target that did not run stops the split and nothing is
+written.
 
 The same pattern applies to ESP-IDF services, JTAG services, emulators, and
 multi-DUT tests. The DUT metadata should describe whether the run used physical

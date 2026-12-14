@@ -60,6 +60,14 @@ def _parser() -> argparse.ArgumentParser:
         help="allow raw device identifiers in embedded DUT metadata",
     )
     create.add_argument(
+        "--only-target",
+        metavar="NAME",
+        help=(
+            "keep only the testcases the JUnit report records for this target; "
+            "run once per target to split a multi-target session"
+        ),
+    )
+    create.add_argument(
         "--skipped-as",
         choices=SKIPPED_MODES,
         default="warned",
@@ -150,6 +158,7 @@ def _create(args: argparse.Namespace) -> int:
         allow_sensitive_dut_metadata=args.allow_sensitive_dut_metadata,
         skipped_as=args.skipped_as,
         artifact_root=args.artifact_root,
+        only_target=args.only_target,
     )
     write_statement(args.output, statement, force=args.force)
     print(f"wrote {args.output}")

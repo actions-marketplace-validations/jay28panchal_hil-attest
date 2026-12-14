@@ -113,10 +113,41 @@ jobs:
           dut: examples/stm32/dut.json
           output: build/rooted-attestation.json
           require-result: PASSED
+      - name: Action with artifact globs
+        id: globbed
+        uses: ./
+        with:
+          artifacts: build/twister-out/**/zephyr.elf
+          artifact-root: build/twister-out
+          junit: examples/stm32/results.xml
+          dut: examples/stm32/dut.json
+          evidence: examples/stm32/*.log
+          output: build/globbed-attestation.json
+          require-result: PASSED
+      - name: Two-target report
+        shell: bash
+        run: |
+          mkdir -p build/matrix
+          printf c3 > build/matrix/app.bin
+          printf '{"board": "esp32-c3-devkitm", "target": "esp32c3"}' > build/matrix/dut.json
+          printf '%s' '<testsuite><testcase name="boot" target="esp32"/><testcase name="boot" target="esp32c3"/><testcase name="wifi" target="esp32"><failure/></testcase></testsuite>' > build/matrix/results.xml
+      - name: Action with only-target
+        id: only
+        uses: ./
+        with:
+          artifacts: build/matrix/app.bin
+          junit: build/matrix/results.xml
+          dut: build/matrix/dut.json
+          only-target: esp32c3
+          output: build/matrix/esp32c3.json
+          require-result: PASSED
+          require-target: esp32c3
       - name: Check the action outputs
         shell: bash
         env:
           ROOTED: ${{ steps.rooted.outputs.attestation }}
+          GLOBBED: ${{ steps.globbed.outputs.attestation }}
+          ONLY: ${{ steps.only.outputs.attestation }}
           PASS_RESULT: ${{ steps.pass.outputs.result }}
           PREDICATE: ${{ steps.pass.outputs.predicate }}
           GATE_OUTCOME: ${{ steps.gate.outcome }}
@@ -127,3 +158,5 @@ jobs:
           test "$GATE_OUTCOME" = failure
           test "$GATE_RESULT" = WARNED
           python -c "import json, sys; names = [s['name'] for s in json.load(open(sys.argv[1]))['subject']]; assert names == ['gpio/zephyr.elf', 'uart/zephyr.elf'], names" "$ROOTED"
+          python -c "import json, sys; names = [s['name'] for s in json.load(open(sys.argv[1]))['subject']]; assert names == ['gpio/zephyr.elf', 'uart/zephyr.elf'], names" "$GLOBBED"
+          python -c "import json, sys; p = json.load(open(sys.argv[1]))['predicate']; assert (p['passedTests'], p['failedTests']) == (['boot [2]'], []), p" "$ONLY"

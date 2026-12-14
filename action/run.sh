@@ -13,6 +13,7 @@ lines() {
     line="${line%"${line##*[![:space:]]}"}"
     [ -n "$line" ] && printf '%s\n' "$line"
   done <<< "$1"
+  return 0
 }
 
 [ -n "${HA_ARTIFACTS:-}" ] || die "input 'artifacts' is empty"
@@ -44,16 +45,38 @@ fi
 ha() { "$vpy" -m hil_attest "$@"; }
 echo "hil-attest $(ha --version)"
 
+expand() {
+  # Read paths or glob patterns (** included), one per line; print the matching files.
+  # A path that exists is kept as written; a pattern that matches no file is an error.
+  "$vpy" -c '
+import glob, os, sys
+seen = []
+for line in sys.stdin.read().splitlines():
+    if os.path.exists(line) or not glob.has_magic(line):
+        found = [line]
+    else:
+        found = sorted(p.replace(os.sep, "/") for p in glob.glob(line, recursive=True) if os.path.isfile(p))
+        if not found:
+            sys.exit("no file matches " + repr(line) + " in input " + sys.argv[1])
+    seen += [p for p in found if p not in seen]
+print("\n".join(seen))
+' "$1"
+}
+
+artifacts=$(lines "$HA_ARTIFACTS" | expand artifacts) || die "input 'artifacts': a pattern matched no file"
+evidence=$(lines "${HA_EVIDENCE:-}" | expand evidence) || die "input 'evidence': a pattern matched no file"
+
 common=(--junit "$HA_JUNIT" --dut "$HA_DUT")
 subjects=""
 while IFS= read -r f; do
   common+=(--artifact "$f"); subjects+="$f"$'\n'
-done < <(lines "$HA_ARTIFACTS")
-while IFS= read -r f; do common+=(--evidence "$f"); done < <(lines "${HA_EVIDENCE:-}")
+done < <(lines "$artifacts")
+while IFS= read -r f; do common+=(--evidence "$f"); done < <(lines "$evidence")
 if [ -n "${HA_ARTIFACT_ROOT:-}" ]; then common+=(--artifact-root "$HA_ARTIFACT_ROOT"); fi
 
 output="${HA_OUTPUT:-hil-attestation.json}"
 create=(create "${common[@]}" --output "$output" --force --skipped-as "${HA_SKIPPED_AS:-warned}")
+if [ -n "${HA_ONLY_TARGET:-}" ]; then create+=(--only-target "$HA_ONLY_TARGET"); fi
 run_url="${HA_RUN_URL:-}"
 if [ -z "$run_url" ] && [ -n "${GITHUB_RUN_ID:-}" ]; then
   run_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"

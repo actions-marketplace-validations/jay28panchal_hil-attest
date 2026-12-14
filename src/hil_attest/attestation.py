@@ -151,6 +151,7 @@ def create_statement(
     allow_sensitive_dut_metadata: bool = False,
     skipped_as: str = "warned",
     artifact_root: Path | None = None,
+    only_target: str | None = None,
 ) -> dict[str, Any]:
     if not artifacts:
         raise ValueError("at least one artifact is required")
@@ -167,10 +168,15 @@ def create_statement(
         if not path.is_file():
             raise ValueError(f"file does not exist: {path}")
 
-    results = parse_junit(junit, skipped_as=skipped_as)
     dut_metadata = load_dut_metadata(
         dut, allow_sensitive=allow_sensitive_dut_metadata
     )
+    if only_target is not None and str(dut_metadata["target"]).lower() != only_target.lower():
+        raise ValueError(
+            f"DUT metadata says target {dut_metadata['target']!r} "
+            f"but only target {only_target!r} was requested"
+        )
+    results = parse_junit(junit, skipped_as=skipped_as, only_target=only_target)
 
     configuration = [
         _embedded_dut_descriptor(dut, dut_metadata),

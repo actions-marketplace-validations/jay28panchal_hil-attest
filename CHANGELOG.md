@@ -6,6 +6,45 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.6.1] - 2026-12-14
+
+### Added
+
+- GitHub Action: `artifacts` and `evidence` accept glob patterns, including
+  `**` (for example `build/**/zephyr.elf`). A path that exists is used as
+  written, matches are sorted, and a pattern that matches no file fails the
+  step.
+
+### Changed
+
+- Package metadata declares the license as the SPDX expression `MIT`
+  (setuptools 77 or newer is needed to build). The license itself is
+  unchanged.
+
+## [0.6.0] - 2026-12-14
+
+### Added
+
+- The pytest plugin reads a target recorded on each JUnit testcase (a `target`
+  attribute or a `<property name="target">`, with `|` between multi-DUT
+  targets) and prefers it over the `target` fixture. This prepares for
+  pytest-embedded recording the effective target per testcase
+  (espressif/pytest-embedded#454). Attestations from reports without it are
+  unchanged.
+- Attest a session that ran on several targets, one attestation per target:
+  - `hil-attest create --only-target NAME` keeps only the testcases the JUnit
+    report records for that target; the DUT file must name the same target.
+    The GitHub Action takes it as the `only-target` input.
+  - The pytest plugin's `--hil-attest-split-by-target` writes
+    `OUTPUT.TARGET.json` for each target. Give artifacts and boards (or DUT
+    files) as `TARGET=VALUE`; each test's target is recorded in the JUnit
+    report as a `target` property.
+  - A testcase without a recorded target, a multi-DUT testcase on different
+    targets, or an artifact for a target that did not run is an error, and no
+    attestation is written. Single-target runs are unchanged.
+  - Works with pytest-xdist: workers record each test's target and the
+    controller writes the attestations.
+
 ### Documentation
 
 - README "Try it in one minute": a no-hardware walkthrough with the STM32
@@ -190,7 +229,9 @@ All notable changes to this project are documented here. The format follows
   (pytest-embedded), exercised in CI.
 - CI on Ubuntu, Windows and macOS for Python 3.10 and 3.13.
 
-[Unreleased]: https://github.com/jay28panchal/hil-attest/compare/v0.5.1...HEAD
+[Unreleased]: https://github.com/jay28panchal/hil-attest/compare/v0.6.1...HEAD
+[0.6.1]: https://github.com/jay28panchal/hil-attest/compare/v0.6.0...v0.6.1
+[0.6.0]: https://github.com/jay28panchal/hil-attest/compare/v0.5.1...v0.6.0
 [0.5.1]: https://github.com/jay28panchal/hil-attest/compare/v0.5.0...v0.5.1
 [0.5.0]: https://github.com/jay28panchal/hil-attest/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/jay28panchal/hil-attest/compare/v0.3.1...v0.4.0

@@ -56,7 +56,7 @@ release, its own logs already link the two, and you may not need hil-attest.
 
 ## Status
 
-Version 0.5 is an alpha-quality deterministic statement generator and verifier.
+Version 0.6 is an alpha-quality deterministic statement generator and verifier.
 It does not prove the identity of the machine or operator until its output is
 signed by a trusted system. [examples/zephyr-qemu/](examples/zephyr-qemu/)
 shows signing in GitHub Actions with `actions/attest`.
@@ -148,10 +148,16 @@ link and `--hil-attest-force` replaces an existing file.
 several share a file name.
 Instead of a DUT file, `--hil-attest-board NAME` generates the metadata next to
 the attestation (`build/hil-attestation.dut.json`). With pytest-embedded the
-target chip comes from its `target` fixture (or the chip it detected), and its
+target chip comes from the target recorded on each JUnit testcase when the
+report has one, otherwise from its `target` fixture (or the chip it detected),
+and its
 services are recorded, with emulators such as QEMU marked `emulated`; without
 it, pass `--hil-attest-target`. If a DUT file names a different target than
 pytest-embedded used, the attestation is not written.
+A session that ran on several targets (for example a parametrized `target`)
+needs `--hil-attest-split-by-target`: it writes one attestation per target,
+each with only that target's testcases and artifacts (see
+[several targets in one session](docs/integrations.md#several-targets-in-one-session)).
 `--hil-attest-skipped-as omit` keeps skipped tests out of every test list (see
 [skipped tests](docs/conformance.md#skipped-tests)). If the attestation cannot
 be written, pytest exits with status 3.
@@ -184,7 +190,9 @@ steps:
 ~~~
 
 The action installs hil-attest into its own virtual environment (Python 3.10+
-on the runner, Linux, Windows or macOS) and records the workflow run URL. A
+on the runner, Linux, Windows or macOS) and records the workflow run URL.
+`artifacts` and `evidence` take glob patterns such as `build/**/zephyr.elf`;
+a pattern that matches no file fails the step. A
 failed gate fails the step and nothing is signed. Outputs: `result`,
 `attestation`, `predicate`, `attestation-url`. All inputs are listed in
 [action.yml](action.yml); pin a release tag or commit SHA in release workflows.
