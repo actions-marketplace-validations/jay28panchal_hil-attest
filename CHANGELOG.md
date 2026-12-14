@@ -6,6 +6,12 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- Package metadata declares the license as the SPDX expression `MIT`
+  (setuptools 77 or newer is needed to build). The license itself is
+  unchanged.
+
 ## [0.6.0] - 2026-12-14
 
 ### Added
