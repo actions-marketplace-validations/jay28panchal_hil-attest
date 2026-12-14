@@ -56,7 +56,7 @@ release, its own logs already link the two, and you may not need hil-attest.
 
 ## Status
 
-Version 0.5 is an alpha-quality deterministic statement generator and verifier.
+Version 0.6 is an alpha-quality deterministic statement generator and verifier.
 It does not prove the identity of the machine or operator until its output is
 signed by a trusted system. [examples/zephyr-qemu/](examples/zephyr-qemu/)
 shows signing in GitHub Actions with `actions/attest`.
