@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "hil-attest"
-version = "0.6.1"
+version = "0.7.0"
 description = "Create reproducible in-toto test attestations for embedded hardware-in-the-loop runs"
 readme = "README.md"
 requires-python = ">=3.10"
