@@ -6,11 +6,15 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-24
+
 ### Added
 
 - pytest plugin: `--hil-attest-on-error warn` keeps pytest's own exit status
   when the attestation cannot be written, and prints a warning. The default,
   `fail`, still exits with status 3.
+- Example with two firmware images in one test result: a sensor and a collector
+  that both build a `zephyr.bin` (`examples/paired-firmware`).
 
 ### Changed
 
@@ -248,7 +252,8 @@ All notable changes to this project are documented here. The format follows
   (pytest-embedded), exercised in CI.
 - CI on Ubuntu, Windows and macOS for Python 3.10 and 3.13.
 
-[Unreleased]: https://github.com/jay28panchal/hil-attest/compare/v0.6.1...HEAD
+[Unreleased]: https://github.com/jay28panchal/hil-attest/compare/v0.7.0...HEAD
+[0.7.0]: https://github.com/jay28panchal/hil-attest/compare/v0.6.1...v0.7.0
 [0.6.1]: https://github.com/jay28panchal/hil-attest/compare/v0.6.0...v0.6.1
 [0.6.0]: https://github.com/jay28panchal/hil-attest/compare/v0.5.1...v0.6.0
 [0.5.1]: https://github.com/jay28panchal/hil-attest/compare/v0.5.0...v0.5.1
