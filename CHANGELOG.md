@@ -6,6 +6,25 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- pytest plugin: `--hil-attest-on-error warn` keeps pytest's own exit status
+  when the attestation cannot be written, and prints a warning. The default,
+  `fail`, still exits with status 3.
+
+### Changed
+
+- pytest plugin: an attestation file that already exists now stops pytest
+  with status 4 before any test runs, unless `--hil-attest-force` or
+  `--hil-attest-on-error warn` is given. It used to fail with status 3 after
+  the tests.
+
+### Fixed
+
+- pytest plugin: a run that refuses to replace an existing attestation no
+  longer overwrites the generated DUT file next to it. With
+  `--hil-attest-split-by-target`, it no longer writes only some of the targets.
+
 ## [0.6.1] - 2026-12-14
 
 ### Added

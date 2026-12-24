@@ -13,6 +13,7 @@ from .junit import SKIPPED_MODES, parse_junit
 
 _SETTINGS = pytest.StashKey[dict]()
 _SUMMARY = pytest.StashKey[str]()
+_EARLY_WARNING = pytest.StashKey[str]()
 _OBSERVED = pytest.StashKey[dict]()
 _TAGGED = pytest.StashKey[bool]()
 _TARGET_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*")
@@ -89,6 +90,15 @@ def pytest_addoption(parser: pytest.Parser) -> None:
         action="store_true",
         help="replace an existing attestation file",
     )
+    group.addoption(
+        "--hil-attest-on-error",
+        choices=("fail", "warn"),
+        default="fail",
+        help=(
+            "when the attestation cannot be written, fail the session (default) or "
+            "print a warning and keep pytest's own exit status"
+        ),
+    )
 
 
 @pytest.hookimpl(tryfirst=True)
@@ -138,6 +148,20 @@ def pytest_configure(config: pytest.Config) -> None:
         board = boards[0] if boards else None
 
     output_path = (base / output).resolve()
+    force = config.getoption("hil_attest_force")
+    on_error = config.getoption("hil_attest_on_error")
+    if split:
+        planned = [_target_path(output_path, t) for t, _ in per_target["artifacts"].values()]
+    else:
+        planned = [output_path]
+    try:
+        _check_outputs(planned, force)
+    except ValueError as error:
+        # Say so before the tests: a hardware run is long, and its result would not be recorded.
+        if on_error == "fail":
+            raise pytest.UsageError(f"hil-attest: {error}") from None
+        config.stash[_EARLY_WARNING] = _failure_message(on_error, error)
+
     # The attestation is built from JUnit XML, so produce it next to the output when not requested.
     if not config.option.xmlpath:
         config.option.xmlpath = str(output_path.with_suffix(".junit.xml"))
@@ -152,7 +176,8 @@ def pytest_configure(config: pytest.Config) -> None:
         "evidence": [base / p for p in config.getoption("hil_attest_evidence")],
         "junit": (base / config.option.xmlpath).resolve(),
         "run_url": config.getoption("hil_attest_run_url"),
-        "force": config.getoption("hil_attest_force"),
+        "force": force,
+        "on_error": on_error,
         "skipped_as": config.getoption("hil_attest_skipped_as"),
         "per_target": per_target,
     }
@@ -160,6 +185,28 @@ def pytest_configure(config: pytest.Config) -> None:
         "targets": set(),
         "services": set(),
     }
+
+
+def pytest_report_header(config: pytest.Config) -> str | None:
+    return config.stash.get(_EARLY_WARNING, None)
+
+
+def _target_path(output: Path, target: str) -> Path:
+    return output.with_name(f"{output.stem}.{target}{output.suffix}")
+
+
+def _check_outputs(paths, force: bool) -> None:
+    existing = [str(path) for path in paths if path.exists()]
+    if existing and not force:
+        raise ValueError(
+            f"output already exists: {', '.join(existing)}; pass --hil-attest-force to replace it"
+        )
+
+
+def _failure_message(on_error: str, error: Exception) -> str:
+    if on_error == "warn":
+        return f"hil-attest: WARNING: no attestation written: {error}"
+    return f"hil-attest: FAILED to write attestation: {error}"
 
 
 def _by_target(values, option, base=None, multiple=False) -> dict:
@@ -326,6 +373,7 @@ def _split_statements(settings: dict, observed: dict) -> list[tuple[str, Path, d
     for key, (target, _) in settings["per_target"]["artifacts"].items():
         if key not in reported:
             raise ValueError(f"artifacts were given for target {target!r}, but no test ran on it")
+    _check_outputs([_target_path(settings["output"], t) for t in reported.values()], settings["force"])
 
     generated: list[Path] = []
     try:
@@ -370,7 +418,7 @@ def _build_split(settings: dict, observed: dict, reported: dict, generated: list
             artifact_root=settings["artifact_root"],
             only_target=target,
         )
-        statements.append((target, output.with_name(f"{output.stem}.{target}{output.suffix}"), statement))
+        statements.append((target, _target_path(output, target), statement))
     return statements
 
 
@@ -382,38 +430,42 @@ def pytest_sessionfinish(session: pytest.Session):
     settings = session.config.stash.get(_SETTINGS, None)
     if settings is None or settings.get("worker"):
         return
-    if settings["per_target"] is not None:
-        try:
-            statements = _split_statements(settings, session.config.stash[_OBSERVED])
-            for _, path, statement in statements:
-                write_statement(path, statement, force=settings["force"])
-        except (OSError, ValueError) as error:
-            session.config.stash[_SUMMARY] = f"hil-attest: FAILED to write attestation: {error}"
-            session.exitstatus = pytest.ExitCode.INTERNAL_ERROR
-            return
-        written = ", ".join(
-            f"{path.name} ({statement['predicate']['result']})" for _, path, statement in statements
-        )
-        session.config.stash[_SUMMARY] = f"hil-attest: wrote {written}"
-        return
     try:
-        dut = _dut_file(settings, session.config.stash[_OBSERVED])
-        statement = create_statement(
-            artifacts=settings["artifacts"],
-            junit=settings["junit"],
-            dut=dut,
-            evidence=settings["evidence"],
-            run_url=settings["run_url"],
-            skipped_as=settings["skipped_as"],
-            artifact_root=settings["artifact_root"],
-        )
-        write_statement(settings["output"], statement, force=settings["force"])
+        if settings["per_target"] is not None:
+            written = _write_split(settings, session.config.stash[_OBSERVED])
+        else:
+            written = _write_single(settings, session.config.stash[_OBSERVED])
     except (OSError, ValueError) as error:
-        session.config.stash[_SUMMARY] = f"hil-attest: FAILED to write attestation: {error}"
-        session.exitstatus = pytest.ExitCode.INTERNAL_ERROR
+        session.config.stash[_SUMMARY] = _failure_message(settings["on_error"], error)
+        if settings["on_error"] == "fail":
+            session.exitstatus = pytest.ExitCode.INTERNAL_ERROR
         return
-    result = statement["predicate"]["result"]
-    session.config.stash[_SUMMARY] = f"hil-attest: wrote {settings['output']} (result: {result})"
+    session.config.stash[_SUMMARY] = f"hil-attest: wrote {written}"
+
+
+def _write_split(settings: dict, observed: dict) -> str:
+    statements = _split_statements(settings, observed)
+    for _, path, statement in statements:
+        write_statement(path, statement, force=settings["force"])
+    return ", ".join(
+        f"{path.name} ({statement['predicate']['result']})" for _, path, statement in statements
+    )
+
+
+def _write_single(settings: dict, observed: dict) -> str:
+    # Checked before _dut_file, which would replace the DUT file an existing attestation binds.
+    _check_outputs([settings["output"]], settings["force"])
+    statement = create_statement(
+        artifacts=settings["artifacts"],
+        junit=settings["junit"],
+        dut=_dut_file(settings, observed),
+        evidence=settings["evidence"],
+        run_url=settings["run_url"],
+        skipped_as=settings["skipped_as"],
+        artifact_root=settings["artifact_root"],
+    )
+    write_statement(settings["output"], statement, force=settings["force"])
+    return f"{settings['output']} (result: {statement['predicate']['result']})"
 
 
 def pytest_terminal_summary(terminalreporter, config: pytest.Config) -> None:
