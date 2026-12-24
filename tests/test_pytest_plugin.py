@@ -131,12 +131,66 @@ class PytestPluginTests(unittest.TestCase):
         self.assertEqual(run.returncode, 4, run.stdout + run.stderr)
         self.assertIn("--hil-attest-dut", run.stderr)
 
-    def test_existing_output_fails_without_force(self) -> None:
+    def _mark_test_run(self) -> Path:
+        # The marker file shows whether the session got as far as running tests.
+        (self.root / "test_marker.py").write_text(
+            "from pathlib import Path\n\ndef test_marker():\n    Path('ran').touch()\n",
+            encoding="utf-8",
+        )
+        return self.root / "ran"
+
+    def test_existing_output_stops_before_tests(self) -> None:
+        ran = self._mark_test_run()
         self.assertEqual(self._pytest(*self._common()).returncode, 0)
+        output = self.root / "out" / "attestation.json"
+        before = output.read_bytes()
+        ran.unlink()
         run = self._pytest(*self._common())
+        self.assertEqual(run.returncode, 4, run.stdout + run.stderr)
+        self.assertIn("output already exists", run.stderr)
+        self.assertIn("--hil-attest-force", run.stderr)
+        self.assertFalse(ran.exists())
+        self.assertEqual(output.read_bytes(), before)
+        self.assertEqual(self._pytest(*self._common(), "--hil-attest-force").returncode, 0)
+        self.assertTrue(ran.exists())
+
+    def test_existing_output_with_warn_keeps_test_result(self) -> None:
+        ran = self._mark_test_run()
+        args = [*self._common(), "--hil-attest-board", "generated-board",
+                "--hil-attest-on-error", "warn"]
+        args.remove("--hil-attest-dut")
+        args.remove("dut.json")
+        args += ["--hil-attest-target", "stm32"]
+        self.assertEqual(self._pytest(*args).returncode, 0)
+        output = self.root / "out" / "attestation.json"
+        dut = self.root / "out" / "attestation.dut.json"
+        before = output.read_bytes(), dut.read_bytes()
+        ran.unlink()
+        args[args.index("generated-board")] = "other-board"
+        run = self._pytest(*args)
+        self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
+        self.assertTrue(ran.exists())
+        # Reported once before the tests and once in the summary.
+        self.assertEqual(run.stdout.count("output already exists"), 2, run.stdout)
+        self.assertIn("WARNING: no attestation written", run.stdout)
+        self.assertEqual((output.read_bytes(), dut.read_bytes()), before)
+
+    def test_on_error_controls_exit_status(self) -> None:
+        args = self._common()
+        args[args.index("uart.log")] = "missing.log"
+        run = self._pytest(*args)
         self.assertEqual(run.returncode, 3, run.stdout + run.stderr)
         self.assertIn("FAILED to write attestation", run.stdout)
-        self.assertEqual(self._pytest(*self._common(), "--hil-attest-force").returncode, 0)
+        run = self._pytest(*args, "--hil-attest-on-error", "fail")
+        self.assertEqual(run.returncode, 3, run.stdout + run.stderr)
+        run = self._pytest(*args, "--hil-attest-on-error", "warn")
+        self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
+        self.assertIn("WARNING: no attestation written", run.stdout)
+        self.assertFalse((self.root / "out" / "attestation.json").exists())
+        # A failing test still fails the session.
+        (self.root / "test_fail.py").write_text("def test_bad():\n    assert False\n", encoding="utf-8")
+        run = self._pytest(*args, "--hil-attest-on-error", "warn")
+        self.assertEqual(run.returncode, 1, run.stdout + run.stderr)
 
     def test_junit_rewritten_by_another_plugin_is_hashed_after(self) -> None:
         # pytest-embedded rewrites the JUnit report in a trylast pytest_sessionfinish.
@@ -434,6 +488,27 @@ class SplitByTargetTests(unittest.TestCase):
         self.assertFalse((self.root / "out" / "a.esp32.json").exists())
         run = self._pytest(*self._full(), "--hil-attest-artifact", "nrf52=esp32.bin")
         self.assertEqual(run.returncode, 3, run.stdout + run.stderr)
+        self.assertIn("given for target 'nrf52', but no test ran on it", run.stdout)
+
+    def test_existing_split_output(self) -> None:
+        out = self.root / "out"
+        out.mkdir()
+        (out / "a.esp32c3.json").write_text("old", encoding="utf-8")
+        run = self._pytest(*self._full())
+        self.assertEqual(run.returncode, 4, run.stdout + run.stderr)
+        self.assertIn("a.esp32c3.json", run.stderr)
+        self.assertEqual([p.name for p in out.iterdir()], ["a.esp32c3.json"])
+        # With warn the tests run (one fails), and no target is written on its own.
+        run = self._pytest(*self._full(), "--hil-attest-on-error", "warn")
+        self.assertEqual(run.returncode, 1, run.stdout + run.stderr)
+        self.assertIn("WARNING: no attestation written", run.stdout)
+        self.assertEqual(sorted(p.name for p in out.iterdir()), ["a.esp32c3.json", "a.junit.xml"])
+        self.assertEqual((out / "a.esp32c3.json").read_text(encoding="utf-8"), "old")
+
+    def test_split_on_error_warn(self) -> None:
+        run = self._pytest(*self._full(), "--hil-attest-artifact", "nrf52=esp32.bin",
+                           "--hil-attest-on-error", "warn")
+        self.assertEqual(run.returncode, 1, run.stdout + run.stderr)
         self.assertIn("given for target 'nrf52', but no test ran on it", run.stdout)
 
     def test_untagged_test_and_option_errors(self) -> None:

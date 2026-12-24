@@ -34,6 +34,10 @@ The attestation records the firmware hash, the JUnit result, the board and the
 log. `verify` rejects a changed firmware file, and changed results or logs when
 you pass them with `--junit` and `--evidence`.
 
+Testing a sensor and collector together? Try the
+[two-image example](docs/integrations.md#two-firmware-images-in-one-test)
+to keep both firmware hashes and their roles in the same test result.
+
 ## Why this exists
 
 Build provenance answers “where did this binary come from?” Hardware test
@@ -159,8 +163,16 @@ needs `--hil-attest-split-by-target`: it writes one attestation per target,
 each with only that target's testcases and artifacts (see
 [several targets in one session](docs/integrations.md#several-targets-in-one-session)).
 `--hil-attest-skipped-as omit` keeps skipped tests out of every test list (see
-[skipped tests](docs/conformance.md#skipped-tests)). If the attestation cannot
-be written, pytest exits with status 3.
+[skipped tests](docs/conformance.md#skipped-tests)).
+
+If the attestation file already exists and `--hil-attest-force` is not given,
+pytest stops with status 4 before running any test. If writing fails after the
+tests, pytest exits with status 3, even when every test passed. To keep
+pytest's own exit status in both cases, pass `--hil-attest-on-error warn`: the
+tests run and the summary says that no attestation was written. An existing
+file is left as it was and describes the earlier run, so do not publish it as
+the result of this one. Wrong or missing plugin options still stop pytest with
+status 4.
 
 ## GitHub Action
 

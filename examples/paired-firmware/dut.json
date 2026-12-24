@@ -1,0 +1,10 @@
+{
+  "board": "simulated-pair",
+  "target": "sensor-collector",
+  "runner": "synthetic-replay",
+  "physical_hardware": false,
+  "roles": {
+    "sensor": "sensor/zephyr.bin",
+    "collector": "collector/zephyr.bin"
+  }
+}

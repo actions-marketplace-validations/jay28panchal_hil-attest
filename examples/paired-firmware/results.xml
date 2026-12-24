@@ -1,0 +1,3 @@
+<testsuite name="paired-fixture" tests="1" failures="0">
+  <testcase classname="synthetic" name="retry_after_lost_response"/>
+</testsuite>
