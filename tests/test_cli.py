@@ -2,6 +2,7 @@ from contextlib import redirect_stderr
 import io
 import json
 from pathlib import Path
+import shutil
 import tempfile
 import unittest
 
@@ -9,6 +10,43 @@ from hil_attest.cli import main
 
 
 class CliTests(unittest.TestCase):
+    def test_paired_firmware_verifies_roles_and_shared_evidence(self) -> None:
+        fixture = Path(__file__).resolve().parents[1] / "examples" / "paired-firmware"
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            pair = root / "images"
+            shutil.copytree(fixture, pair)
+            sensor = pair / "sensor/zephyr.bin"
+            collector = pair / "collector/zephyr.bin"
+            events = pair / "events.jsonl"
+            inputs = [
+                "--artifact-root", str(pair),
+                "--artifact", str(sensor), "--artifact", str(collector),
+                "--junit", str(pair / "results.xml"), "--dut", str(pair / "dut.json"),
+                "--evidence", str(events),
+            ]
+            statement = root / "pair.json"
+            self.assertEqual(main(["create", *inputs, "--output", str(statement)]), 0)
+            doc = json.loads(statement.read_text(encoding="utf-8"))
+            self.assertEqual([s["name"] for s in doc["subject"]],
+                             ["sensor/zephyr.bin", "collector/zephyr.bin"])
+            verify = ["verify", str(statement), *inputs, "--require-result", "PASSED",
+                      "--require-board", "simulated-pair", "--require-target", "sensor-collector",
+                      "--require-passed-test", "synthetic::retry_after_lost_response"]
+            self.assertEqual(main(verify), 0)
+            original = sensor.read_bytes(), collector.read_bytes()
+            sensor.write_bytes(original[1])
+            collector.write_bytes(original[0])
+            with redirect_stderr(io.StringIO()) as err:
+                self.assertEqual(main(verify), 1)
+            self.assertEqual(err.getvalue().count("artifact digest mismatch"), 2)
+            sensor.write_bytes(original[0])
+            collector.write_bytes(original[1])
+            events.write_text("{}\n", encoding="utf-8")
+            with redirect_stderr(io.StringIO()) as err:
+                self.assertEqual(main(verify), 1)
+            self.assertIn(f"configuration digest mismatch: {events}", err.getvalue())
+
     def test_create_verify_and_inspect(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

@@ -104,6 +104,34 @@ hil-attest create "${args[@]}" --artifact-root twister-out \
 
 The GitHub Action takes the same setting as `artifact-root`.
 
+## Two firmware images in one test
+
+A sensor and a collector can each build a file called `zephyr.bin`. For a
+test that exercises them together, keep both images in one statement.
+The [paired example](../examples/paired-firmware/) uses text placeholders
+and a synthetic retry trace. It requires no devices.
+
+From the repository root, run these commands in Bash with hil-attest installed.
+
+~~~bash
+pair=examples/paired-firmware
+inputs=(--artifact-root "$pair"
+        --artifact "$pair/sensor/zephyr.bin"
+        --artifact "$pair/collector/zephyr.bin"
+        --junit "$pair/results.xml" --dut "$pair/dut.json"
+        --evidence "$pair/events.jsonl")
+hil-attest create "${inputs[@]}" --output pair.json
+hil-attest verify pair.json "${inputs[@]}" --require-result PASSED \
+  --require-board simulated-pair --require-target sensor-collector \
+  --require-passed-test synthetic::retry_after_lost_response
+~~~
+
+The two subject names retain their role directories. Supply both paths at
+verification so both digests are checked. The DUT file records the intended
+mapping. To show what each device actually ran, also collect per-device
+build IDs and match them to the corresponding images. Keep raw probe IDs
+and private console logs out of shared evidence.
+
 ## labgrid
 
 labgrid is normally combined with pytest. Emit JUnit XML from pytest, export

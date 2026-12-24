@@ -1,0 +1,5 @@
+{"synthetic":true,"role":"sensor","event":"sent","sequence":1}
+{"synthetic":true,"role":"collector","event":"accepted","sequence":1}
+{"synthetic":true,"role":"sensor","event":"retried","sequence":1}
+{"synthetic":true,"role":"collector","event":"duplicate","sequence":1}
+{"synthetic":true,"role":"sensor","event":"confirmed","sequence":1}

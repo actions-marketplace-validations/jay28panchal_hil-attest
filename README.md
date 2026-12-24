@@ -34,6 +34,10 @@ The attestation records the firmware hash, the JUnit result, the board and the
 log. `verify` rejects a changed firmware file, and changed results or logs when
 you pass them with `--junit` and `--evidence`.
 
+Testing a sensor and collector together? Try the
+[two-image example](docs/integrations.md#two-firmware-images-in-one-test)
+to keep both firmware hashes and their roles in the same test result.
+
 ## Why this exists
 
 Build provenance answers “where did this binary come from?” Hardware test
